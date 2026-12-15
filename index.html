@@ -1,1 +1,92 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: #141416; color: #ffffff; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; height: 100vh; }
+  .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2c2c30; padding-bottom: 4px; margin-bottom: 4px; }
+  .title { font-size: 12px; font-weight: 700; color: #38bdf8; }
+  .time { font-size: 10px; color: #8e8e93; }
+  .schedule { font-size: 12px; line-height: 1.3; font-weight: 500; word-wrap: break-word; overflow-y: auto; }
+  .status { font-size: 9px; color: #4ade80; margin-top: 4px; }
+  .error { color: #f87171; }
+</style>
+</head>
+<body>
+
+  <div>
+    <div class="header">
+      <span class="title">Волинь • Черга 4.1</span>
+      <span class="time" id="update-time">Оновлення...</span>
+    </div>
+    <div class="schedule" id="content">Завантаження графіка...</div>
+  </div>
+  <div class="status" id="status">Джерело: Волиньобленерго</div>
+
+<script>
+  const MY_QUEUE = "4.1";
+
+  async function fetchSchedule() {
+    const contentEl = document.getElementById('content');
+    const timeEl = document.getElementById('update-time');
+    const statusEl = document.getElementById('status');
+
+    try {
+      const targetUrl = encodeURIComponent('https://t.me');
+      const response = await fetch(`https://allorigins.win{targetUrl}&t=${Date.now()}`);
+      
+      if (!response.ok) throw new Error('Помилка мережі');
+      const data = await response.json();
+      
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(data.contents, 'text/html');
+      const messages = Array.from(doc.querySelectorAll('.tgme_widget_message_text')).reverse();
+
+      let foundText = null;
+      const queueRegex = /((?:підчерга\s*|черга\s*)?4\.1[^\n<]*)/i;
+
+      for (let msg of messages) {
+        const text = msg.innerText;
+        const lowerText = text.toLowerCase();
+
+        if (lowerText.includes('графік') || lowerText.includes('відключен') || lowerText.includes('гпв') || lowerText.includes('черг')) {
+          if (lowerText.includes('не застосовуватимуться') || lowerText.includes('скасовано')) {
+            foundText = "Графіки погодинних відключень скасовано або не діють.";
+            break;
+          }
+          const match = text.match(queueRegex);
+          if (match) {
+            foundText = match[1].trim();
+            break;
+          }
+        }
+      }
+
+      const now = new Date();
+      timeEl.innerText = now.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+
+      if (foundText) {
+        contentEl.innerText = foundText;
+        statusEl.innerText = "Актуально • Оновлено";
+        statusEl.className = "status";
+      } else {
+        contentEl.innerText = "Свіжого текстового запису для черги 4.1 не знайдено (можливо, графік картинкою).";
+        statusEl.innerText = "Перевірено";
+        statusEl.className = "status";
+      }
+
+    } catch (err) {
+      contentEl.innerText = "Не вдалося завантажити дані. Перевірте інтернет або роботу проксі.";
+      statusEl.innerText = "Помилка оновлення";
+      statusEl.className = "status error";
+    }
+  }
+
+  fetchSchedule();
+  setInterval(fetchSchedule, 15 * 60 * 1000);
+</script>
+</body>
+</html>
 
