@@ -19,33 +19,24 @@
   <div>
     <div class="header">
       <span class="title">Волинь • Черга 4.1</span>
-      <span class="time" id="update-time">Оновлення...</span>
+      <span class="time" id="update-time">--:--</span>
     </div>
-    <div class="schedule" id="content">Завантаження графіка...</div>
+    <div class="schedule" id="content">Запит до сервера...</div>
   </div>
   <div class="status" id="status">Джерело: Волиньобленерго</div>
 
 <script>
-  const MY_QUEUE = "4.1";
-
-  async function fetchHtmlWithFallback(targetUrl) {
-    const encoded = encodeURIComponent(targetUrl);
-    const proxies = [
-      "https://codetabs.com" + encoded
-      "https://" + "corsproxy.io/?" + encoded,
-      "https://" + "api.allorigins.win/raw?url=" + encoded
-    ];
-
-    for (const proxyUrl of proxies) {
-      try {
-        const res = await fetch(proxyUrl);
-        if (res.ok) {
-          const text = await res.text();
-          if (text && text.includes("tgme_widget_message")) return text;
-        }
-      } catch (e) {}
+  async function fetchWithTimeout(url, ms = 6000) {
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), ms);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(id);
+      return res;
+    } catch (e) {
+      clearTimeout(id);
+      throw e;
     }
-    throw new Error("All proxies failed");
   }
 
   async function fetchSchedule() {
@@ -53,49 +44,70 @@
     const timeEl = document.getElementById('update-time');
     const statusEl = document.getElementById('status');
 
-    try {
-      const html = await fetchHtmlWithFallback("https://" + "t.me/s/volynoblenergo");
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, 'text/html');
-      const messages = Array.from(doc.querySelectorAll('.tgme_widget_message_text')).reverse();
+    const target = encodeURIComponent("https://" + "t.me/s/volynoblenergo");
+    const proxies = [
+      "https://" + "api.allorigins.win/raw?url=" + target,
+      "https://" + "corsproxy.io/?" + target,
+      "https://" + "api.codetabs.com/v1/proxy?quest=" + target
+    ];
 
-      let foundText = null;
-      const queueRegex = /((?:підчерга\s*|черга\s*)?4\.1[^\n<]*)/i;
-
-      for (let msg of messages) {
-        const text = msg.innerText;
-        const lowerText = text.toLowerCase();
-
-        if (lowerText.includes('графік') || lowerText.includes('відключен') || lowerText.includes('гпв') || lowerText.includes('черг')) {
-          if (lowerText.includes('не застосовуватимуться') || lowerText.includes('скасовано')) {
-            foundText = "Графіки погодинних відключень скасовано або не діють.";
-            break;
-          }
-          const match = text.match(queueRegex);
-          if (match) {
-            foundText = match[1].trim();
+    let html = null;
+    for (let i = 0; i < proxies.length; i++) {
+      contentEl.innerText = "Перевірка проксі #" + (i + 1) + "...";
+      try {
+        const res = await fetchWithTimeout(proxies[i], 6000);
+        if (res.ok) {
+          const text = await res.text();
+          if (text && text.includes("tgme_widget_message")) {
+            html = text;
             break;
           }
         }
-      }
+      } catch (e) {}
+    }
 
-      const now = new Date();
-      timeEl.innerText = now.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+    const now = new Date();
+    timeEl.innerText = now.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
 
-      if (foundText) {
-        contentEl.innerText = foundText;
-        statusEl.innerText = "Актуально • Оновлено";
-        statusEl.className = "status";
-      } else {
-        contentEl.innerText = "Свіжого текстового запису для черги 4.1 не знайдено (можливо, графік картинкою).";
-        statusEl.innerText = "Перевірено";
-        statusEl.className = "status";
-      }
-
-    } catch (err) {
-      contentEl.innerText = "Не вдалося завантажити дані. Всі проксі тимчасово недоступні.";
-      statusEl.innerText = "Помилка оновлення";
+    if (!html) {
+      contentEl.innerText = "Не вдалося отримати дані з Telegram (проксі не відповідають).";
+      statusEl.innerText = "Помилка мережі";
       statusEl.className = "status error";
+      return;
+    }
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const messages = Array.from(doc.querySelectorAll('.tgme_widget_message_text')).reverse();
+
+    let foundText = null;
+    const queueRegex = /((?:підчерга\s*|черга\s*)?4\.1[^\n<]*)/i;
+
+    for (let msg of messages) {
+      const text = msg.innerText;
+      const lowerText = text.toLowerCase();
+
+      if (lowerText.includes('графік') || lowerText.includes('відключен') || lowerText.includes('гпв') || lowerText.includes('черг')) {
+        if (lowerText.includes('не застосовуватимуться') || lowerText.includes('скасовано')) {
+          foundText = "Графіки погодинних відключень скасовано або не діють.";
+          break;
+        }
+        const match = text.match(queueRegex);
+        if (match) {
+          foundText = match[1].trim();
+          break;
+        }
+      }
+    }
+
+    if (foundText) {
+      contentEl.innerText = foundText;
+      statusEl.innerText = "Актуально • Оновлено";
+      statusEl.className = "status";
+    } else {
+      contentEl.innerText = "Свіжого текстового запису для черги 4.1 не знайдено (можливо, графік картинкою).";
+      statusEl.innerText = "Перевірено (" + messages.length + " постів)";
+      statusEl.className = "status";
     }
   }
 
